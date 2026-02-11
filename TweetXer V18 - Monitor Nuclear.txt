@@ -1,0 +1,162 @@
+// ==UserScript==
+// @name         TweetXer V18 - Monitor Nuclear
+// @version      18.0
+// @description  Log detallado de acciones en modo Nuclear
+// @author      @nu0ket 
+// @match        *://x.com/*
+// @match        *://twitter.com/*
+// @grant        none
+// @run-at       document-start
+// ==/UserScript==
+
+(function() {
+    'use strict';
+
+    const state = {
+        active: localStorage.getItem('tx_active') === 'true',
+        count: 0,
+        myUser: '@0iknu',
+        mode: localStorage.getItem('tx_mode') || 'nuclear',
+        speed: 1500
+    };
+
+    function injectUI() {
+        if (document.getElementById('tx-dashboard')) return;
+        const panel = document.createElement('div');
+        panel.id = 'tx-dashboard';
+        panel.style.cssText = "position:fixed; top:20px; right:20px; z-index:2147483647; background:#000; border:2px solid #1d9bf0; border-radius:15px; width:300px; color:#fff; font-family:sans-serif; padding:15px; box-shadow:0 10px 40px rgba(0,0,0,0.9);";
+
+        panel.innerHTML = `
+            <div style="font-weight:bold; color:#1d9bf0; text-align:center; margin-bottom:12px; font-size:14px;">TWEETXER V18 - MONITOR</div>
+            
+            <div style="display:grid; grid-template-columns: 1fr 1fr; gap:6px; margin-bottom:12px;">
+                <button class="m-btn" id="m-posts" style="padding:6px; font-size:10px; background:${state.mode==='posts'?'#1d9bf0':'#222'}; border:none; color:white; cursor:pointer; border-radius:4px;">POSTS</button>
+                <button class="m-btn" id="m-replies" style="padding:6px; font-size:10px; background:${state.mode==='replies'?'#1d9bf0':'#222'}; border:none; color:white; cursor:pointer; border-radius:4px;">RESPUESTAS</button>
+                <button class="m-btn" id="m-likes" style="padding:6px; font-size:10px; background:${state.mode==='likes'?'#1d9bf0':'#222'}; border:none; color:white; cursor:pointer; border-radius:4px;">LIKES</button>
+                <button class="m-btn" id="m-reposts" style="padding:6px; font-size:10px; background:${state.mode==='reposts'?'#1d9bf0':'#222'}; border:none; color:white; cursor:pointer; border-radius:4px;">RTs</button>
+                <button class="m-btn" id="m-nuclear" style="grid-column: span 2; padding:8px; font-size:11px; background:${state.mode==='nuclear'?'#f4212e':'#333'}; border:none; color:white; cursor:pointer; border-radius:4px; font-weight:bold; border: 1px solid #fff;">☢️ MODO NUCLEAR</button>
+            </div>
+
+            <div style="text-align:center; margin-bottom:10px; background:#111; padding:10px; border-radius:10px; border:1px solid #333;">
+                <div style="font-size:35px; font-weight:900; color:#1d9bf0;" id="tx-counter">0</div>
+            </div>
+
+            <button id="tx-main-btn" style="width:100%; padding:12px; background:${state.active ? '#555' : '#1d9bf0'}; color:#fff; font-weight:bold; border-radius:25px; cursor:pointer; border:none; font-size:14px;">
+                ${state.active ? 'DETENER' : 'INICIAR LIMPIEZA'}
+            </button>
+            
+            <div id="tx-log" style="font-size:10px; color:#aaa; margin-top:12px; background:#111; padding:10px; border-radius:8px; height:80px; overflow-y:auto; font-family:monospace; border:1px solid #222; line-height:1.4;">
+                <div style="color:#1d9bf0">> Sistema iniciado...</div>
+            </div>
+        `;
+
+        document.documentElement.appendChild(panel);
+
+        // Click Events
+        document.querySelectorAll('.m-btn').forEach(btn => {
+            btn.onclick = () => {
+                const mode = btn.id.replace('m-', '');
+                localStorage.setItem('tx_mode', mode);
+                location.reload();
+            };
+        });
+
+        document.getElementById('tx-main-btn').onclick = function() {
+            state.active = !state.active;
+            localStorage.setItem('tx_active', state.active);
+            location.reload(); 
+        };
+    }
+
+    function addLog(msg, color = "#aaa") {
+        const logBox = document.getElementById('tx-log');
+        if (logBox) {
+            const entry = document.createElement('div');
+            entry.style.color = color;
+            entry.innerText = `> ${msg}`;
+            logBox.prepend(entry);
+            if (logBox.childNodes.length > 20) logBox.lastChild.remove();
+        }
+    }
+
+    const wait = ms => new Promise(r => setTimeout(r, ms));
+
+    async function run() {
+        if (!state.active) return;
+        addLog("Buscando objetivos...", "#1d9bf0");
+        
+        while (state.active) {
+            try {
+                const posts = document.querySelectorAll('article[data-testid="tweet"]');
+                for (const post of posts) {
+                    if (!state.active) break;
+                    
+                    // --- LÓGICA REPOSTS ---
+                    if (state.mode === 'nuclear' || state.mode === 'reposts') {
+                        const rt = post.querySelector('[data-testid="unretweet"]');
+                        if (rt) { 
+                            addLog("Deshaciendo Repost...", "#00ba7c");
+                            rt.click(); await wait(500); 
+                            document.querySelector('[data-testid="unretweetConfirm"]')?.click(); 
+                            increment(); 
+                        }
+                    }
+
+                    // --- LÓGICA LIKES ---
+                    if (state.mode === 'nuclear' || state.mode === 'likes') {
+                        const unlike = post.querySelector('[data-testid="unlike"]');
+                        if (unlike) { 
+                            addLog("Quitando Me Gusta...", "#f4212e");
+                            unlike.click(); 
+                            increment(); await wait(400); 
+                        }
+                    }
+
+                    // --- LÓGICA POSTS / RESPUESTAS ---
+                    if (state.mode === 'nuclear' || state.mode === 'posts' || state.mode === 'replies') {
+                        if (post.innerText.includes(state.myUser)) {
+                            const caret = post.querySelector('[data-testid="caret"]');
+                            if (caret) {
+                                addLog("Abriendo menú de Post...", "#1d9bf0");
+                                caret.click(); await wait(600);
+                                const del = Array.from(document.querySelectorAll('[role="menuitem"]')).find(el => el.innerText.match(/Borrar|Delete|Eliminar/i));
+                                if (del) { 
+                                    addLog("Confirmando borrado...", "#1d9bf0");
+                                    del.click(); await wait(600); 
+                                    document.querySelector('[data-testid="confirmationSheetConfirm"]')?.click(); 
+                                    increment(); await wait(1000); 
+                                } else { 
+                                    document.body.click(); 
+                                }
+                            }
+                        }
+                    }
+                }
+                window.scrollBy(0, 800);
+            } catch (e) {
+                console.error("Error en el bucle");
+            }
+            await wait(state.speed);
+        }
+    }
+
+    function increment() {
+        state.count++;
+        const c = document.getElementById('tx-counter');
+        if (c) c.innerText = state.count;
+    }
+
+    // Reactivar al volver a la pestaña
+    document.addEventListener('visibilitychange', () => {
+        if (!document.hidden && state.active) run();
+    });
+
+    const init = setInterval(() => {
+        if (document.body) {
+            injectUI();
+            if (state.active) run();
+            clearInterval(init);
+        }
+    }, 1000);
+
+})();
